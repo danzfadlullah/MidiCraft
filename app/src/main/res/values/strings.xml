@@ -1,0 +1,25 @@
+<resources>
+    <string name="app_name">SynthGrid</string>
+    <string name="studio_tagline">MIDI Editor, Synth Rack &amp; AI Studio</string>
+    <string name="projects_header">Proyek Studio</string>
+    <string name="new_project">Proyek Baru</string>
+    <string name="import_midi">Impor .mid</string>
+    <string name="export_midi">Ekspor .mid</string>
+    <string name="ai_assistant">Asisten AI</string>
+    <string name="instrument_rack">Rak Instrumen</string>
+    <string name="external_midi">MIDI Eksternal</string>
+    <string name="load_soundfont">Muat SoundFont (.sf2)</string>
+    <string name="no_projects_title">Belum Ada Komposisi</string>
+    <string name="no_projects_desc">Buat proyek MIDI baru, impor file .mid, atau mulai langsung dari transkripsi AI.</string>
+    <string name="cd_hero_banner">Ilustrasi studio synthesizer SynthGrid</string>
+    <string name="cd_back">Kembali</string>
+    <string name="cd_play_pause">Putar atau jeda komposisi</string>
+    <string name="cd_stop">Hentikan pemutaran</string>
+    <string name="cd_record">Rekam input MIDI eksternal</string>
+    <string name="cd_loop">Aktifkan pengulangan loop</string>
+    <string name="cd_undo">Urungkan aksi terakhir</string>
+    <string name="cd_redo">Ulangi aksi</string>
+    <string name="app_settings_title">Pengaturan Aplikasi</string>
+    <string name="sf2_manager_title">Manajer SoundFont (.sf2)</string>
+    <string name="cd_app_settings">Buka pengaturan aplikasi dan manajer SoundFont</string>
+</resources>

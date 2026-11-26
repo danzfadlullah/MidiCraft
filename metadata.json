@@ -1,0 +1,6 @@
+{
+  "name": "SynthGrid",
+  "description": "Studio MIDI Editor multi-track dengan Piano Roll, synth bawaan & SoundFont (.sf2), MIDI eksternal, ekspor .mid, dan AI Agents.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
