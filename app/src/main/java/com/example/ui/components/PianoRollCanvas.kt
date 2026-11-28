@@ -1,5 +1,6 @@
 package com.example.ui.components
 
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -23,11 +24,15 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -40,6 +45,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextStyle
@@ -49,6 +55,7 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.model.BottomLaneMode
+import com.example.model.DRUM_MIDI_CHANNEL
 import com.example.model.EditorTool
 import com.example.model.GridSnap
 import com.example.model.MidiNote
@@ -67,18 +74,17 @@ import com.example.ui.theme.NeonViolet
 import com.example.ui.theme.ObsidianBg
 import com.example.ui.theme.RackCard
 import com.example.ui.theme.SlatePanel
-import com.example.ui.theme.TextMuted
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
+import kotlinx.coroutines.isActive
 import kotlin.math.abs
+import kotlin.math.floor
 import kotlin.math.roundToInt
 import kotlin.math.roundToLong
 
-private val DRUM_PITCH_ROWS = listOf(
-    57, 55, 51, 49, 50, 48, 47, 45, 46, 42, 41, 39, 38, 37, 36, 35,
+private val DEFAULT_DRUM_PITCH_ROWS = listOf(
+    59, 57, 56, 55, 54, 53, 52, 51, 50, 49, 48, 47, 45, 46, 44, 43, 42, 41, 40, 39, 38, 37, 36, 35,
 )
-
-private val MELODIC_PITCH_ROWS = (96 downTo 36).toList()
 
 private data class DragNotePreview(
     val noteId: String,
@@ -169,10 +175,23 @@ fun PianoRoll(
     onUpsertPitchBend: (tick: Long, value: Int) -> Unit = { _, _ -> },
     onDeletePitchBend: (eventId: String) -> Unit = {},
     onClearPitchBend: () -> Unit = {},
+    isPlaying: Boolean = false,
+    autoRollEnabled: Boolean = true,
 ) {
-    val isDrumTrack = activeTrack?.midiChannel == 9
-    val pitchRows = remember(isDrumTrack) {
-        if (isDrumTrack) DRUM_PITCH_ROWS else MELODIC_PITCH_ROWS
+    val isDrumTrack = activeTrack?.midiChannel == DRUM_MIDI_CHANNEL
+    val minNotePitch = notes.minOfOrNull { it.pitch } ?: 48
+    val maxNotePitch = notes.maxOfOrNull { it.pitch } ?: 84
+    val extraDrumPitches = remember(isDrumTrack, notes) {
+        if (!isDrumTrack) emptyList() else notes.map { it.pitch }.distinct().sortedDescending()
+    }
+    val pitchRows = remember(isDrumTrack, minNotePitch, maxNotePitch, extraDrumPitches) {
+        if (isDrumTrack) {
+            (extraDrumPitches + DEFAULT_DRUM_PITCH_ROWS).distinct().sortedDescending()
+        } else {
+            val topPitch = maxOf(108, maxNotePitch).coerceIn(0, 127)
+            val bottomPitch = minOf(21, minNotePitch).coerceIn(0, topPitch)
+            (topPitch downTo bottomPitch).toList()
+        }
     }
     val rowHeightDp = if (isDrumTrack) 34.dp else 26.dp
     val keyColumnWidthDp = if (isDrumTrack) 92.dp else 78.dp
@@ -191,9 +210,80 @@ fun PianoRoll(
     val totalCanvasHeightDp = rowHeightDp * pitchRows.size
 
     val hScroll = rememberScrollState()
-    val vScroll = rememberScrollState(initial = if (isDrumTrack) 0 else 560)
+    val vScroll = rememberScrollState(initial = 0)
+    var viewportWidthPx by remember { mutableIntStateOf(0) }
+    var viewportHeightPx by remember { mutableIntStateOf(0) }
+    var centeredTrackKey by remember { mutableStateOf<String?>(null) }
     val trackColor = activeTrack?.let { Color(it.colorHex) } ?: NeonCyan
     val textMeasurer = rememberTextMeasurer()
+
+    // Center vertical scroll around active track's notes when opening or switching tracks
+    LaunchedEffect(activeTrack?.id, isDrumTrack, viewportHeightPx) {
+        val trackKey = "${activeTrack?.id ?: "none"}:$isDrumTrack"
+        if (viewportHeightPx > 0 && centeredTrackKey != trackKey && pitchRows.isNotEmpty()) {
+            val targetPitch = if (notes.isNotEmpty()) {
+                val sorted = notes.map { it.pitch }.sorted()
+                sorted[sorted.size / 2]
+            } else {
+                if (isDrumTrack) pitchRows.first() else 60
+            }
+            val targetIdx = pitchRows.indexOf(targetPitch).takeIf { it >= 0 } ?: 0
+            val targetCenterPx = (targetIdx + 0.5f) * rowHeightPx
+            val desiredScroll = (targetCenterPx - viewportHeightPx * 0.45f)
+                .roundToInt()
+                .coerceIn(0, vScroll.maxValue.coerceAtLeast(0))
+            vScroll.scrollTo(desiredScroll)
+            centeredTrackKey = trackKey
+        }
+    }
+
+    // Auto-Roll horizontal follow during playback without fighting manual touch scrolls
+    val latestPlayheadTick by rememberUpdatedState(playheadTick)
+    val latestPxPerBeat by rememberUpdatedState(pxPerBeat)
+    val latestViewportWidthPx by rememberUpdatedState(viewportWidthPx)
+
+    LaunchedEffect(isPlaying, autoRollEnabled) {
+        if (!isPlaying || !autoRollEnabled) return@LaunchedEffect
+        while (isActive) {
+            withFrameNanos { }
+            val vpWidth = latestViewportWidthPx
+            if (vpWidth <= 0 || hScroll.isScrollInProgress) continue
+            val phX = (latestPlayheadTick / ticksPerBeat) * latestPxPerBeat
+            val cur = hScroll.value.toFloat()
+            val rightThreshold = cur + vpWidth * 0.72f
+            if (phX > rightThreshold || phX < cur) {
+                val targetX = (phX - vpWidth * 0.18f)
+                    .roundToInt()
+                    .coerceIn(0, hScroll.maxValue.coerceAtLeast(0))
+                val delta = abs(targetX - hScroll.value)
+                if (delta > 3) {
+                    if (delta > vpWidth * 1.4f) {
+                        hScroll.scrollTo(targetX)
+                    } else {
+                        hScroll.animateScrollTo(
+                            value = targetX,
+                            animationSpec = tween(durationMillis = 240),
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    // When stopped/seeked offscreen while paused, follow playhead if Auto-Roll is enabled
+    LaunchedEffect(playheadTick) {
+        if (!isPlaying && autoRollEnabled && viewportWidthPx > 0 && !hScroll.isScrollInProgress) {
+            val phX = (playheadTick / ticksPerBeat) * pxPerBeat
+            if (phX < hScroll.value || phX > hScroll.value + viewportWidthPx) {
+                val targetX = (phX - viewportWidthPx * 0.18f)
+                    .roundToInt()
+                    .coerceIn(0, hScroll.maxValue.coerceAtLeast(0))
+                if (abs(targetX - hScroll.value) > 4) {
+                    hScroll.animateScrollTo(targetX)
+                }
+            }
+        }
+    }
 
     var activePreviewPitch by remember { mutableStateOf<Int?>(null) }
     var dragPreview by remember { mutableStateOf<DragNotePreview?>(null) }
@@ -205,6 +295,14 @@ fun PianoRoll(
             fontFamily = JetBrainsMonoFamily,
             fontSize = 10.sp,
             fontWeight = FontWeight.Medium,
+        )
+    }
+    val rulerBarStyle = remember {
+        TextStyle(
+            fontFamily = JetBrainsMonoFamily,
+            fontSize = 10.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = TextSecondary,
         )
     }
     val noteBadgeStyle = remember {
@@ -278,13 +376,27 @@ fun PianoRoll(
                         .fillMaxHeight(),
                 ) {
                     val totalBars = project.totalBars
-                    for (bar in 0 until totalBars) {
-                        val barX = bar * beatsPerBar * pxPerBeat
+                    val barWidthPx = beatsPerBar * pxPerBeat
+                    val visLeft = (hScroll.value - barWidthPx).coerceAtLeast(0f)
+                    val visRight = (hScroll.value + (if (viewportWidthPx > 0) viewportWidthPx.toFloat() else 2400f) + barWidthPx)
+                    val firstBar = (visLeft / barWidthPx).toInt().coerceIn(0, (totalBars - 1).coerceAtLeast(0))
+                    val lastBar = (visRight / barWidthPx).toInt().coerceIn(firstBar, (totalBars - 1).coerceAtLeast(0))
+
+                    for (bar in firstBar..lastBar) {
+                        val barX = bar * barWidthPx
                         drawLine(
                             color = GridBarLine,
                             start = Offset(barX, 0f),
                             end = Offset(barX, size.height),
                             strokeWidth = 2f,
+                        )
+                        val barLabel = textMeasurer.measure(
+                            text = "${bar + 1}",
+                            style = rulerBarStyle,
+                        )
+                        drawText(
+                            textLayoutResult = barLabel,
+                            topLeft = Offset(barX + 5f, 5f),
                         )
                         for (b in 1 until beatsPerBar.toInt()) {
                             val bx = barX + b * pxPerBeat
@@ -312,21 +424,6 @@ fun PianoRoll(
                         end = Offset(phX, size.height),
                         strokeWidth = 3f,
                     )
-                }
-                Row(modifier = Modifier.width(totalCanvasWidthDp)) {
-                    for (bar in 1..project.totalBars) {
-                        Box(
-                            modifier = Modifier
-                                .width(with(density) { (beatsPerBar * pxPerBeat).toDp() })
-                                .padding(start = 5.dp, top = 5.dp),
-                        ) {
-                            Text(
-                                text = "$bar",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = TextSecondary,
-                            )
-                        }
-                    }
                 }
             }
         }
@@ -539,6 +636,10 @@ fun PianoRoll(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxHeight()
+                    .onSizeChanged { size ->
+                        viewportWidthPx = size.width
+                        viewportHeightPx = size.height
+                    }
                     .horizontalScroll(hScroll)
                     .verticalScroll(vScroll)
                     .testTag("piano_roll_canvas"),
@@ -682,11 +783,17 @@ fun PianoRoll(
                         )
                     }
 
-                    // Vertical grid lines (snap subdivisions + beat + bar)
+                    // Vertical grid lines (snap subdivisions + beat + bar) culled to visible viewport
                     val snapBeats = gridSnap.ticks / ticksPerBeat
-                    var beatPos = 0f
-                    while (beatPos <= totalBeats) {
+                    val visLeftPx = (hScroll.value - pxPerBeat).coerceAtLeast(0f)
+                    val visRightPx = hScroll.value + (if (viewportWidthPx > 0) viewportWidthPx.toFloat() else 2400f) + pxPerBeat
+                    val startBeatStep = floor(visLeftPx / (snapBeats * pxPerBeat)).toInt().coerceAtLeast(0)
+                    var stepIdx = startBeatStep
+                    while (true) {
+                        val beatPos = stepIdx * snapBeats
+                        if (beatPos > totalBeats) break
                         val x = beatPos * pxPerBeat
+                        if (x > visRightPx) break
                         val isBar = (beatPos % beatsPerBar) < 0.01f
                         val isBeat = (beatPos % 1f) < 0.01f
                         drawLine(
@@ -699,16 +806,17 @@ fun PianoRoll(
                             end = Offset(x, size.height),
                             strokeWidth = if (isBar) 2f else 1f,
                         )
-                        beatPos += snapBeats
+                        stepIdx++
                     }
 
                     // Render MIDI Notes
                     val activeDrag = dragPreview
                     notes.forEach { note ->
-                        val rowIdx = pitchRows.indexOf(note.pitch)
-                        if (rowIdx < 0) return@forEach
                         val x = (note.startTick / ticksPerBeat) * pxPerBeat
                         val w = ((note.durationTicks / ticksPerBeat) * pxPerBeat).coerceAtLeast(12f)
+                        if (x + w < visLeftPx || x > visRightPx) return@forEach
+                        val rowIdx = pitchRows.indexOf(note.pitch)
+                        if (rowIdx < 0) return@forEach
                         val y = rowIdx * rowHeightPx + 2.5f
                         val h = (rowHeightPx - 5f).coerceAtLeast(8f)
                         val isBeingDragged = activeDrag?.noteId == note.id

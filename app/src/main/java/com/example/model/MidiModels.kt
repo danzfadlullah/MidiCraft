@@ -155,7 +155,7 @@ object MidiPitchHelper {
         38 to "Snare",
         39 to "Hand Clap",
         40 to "Electric Snare",
-        41 to "Floor Tom",
+        41 to "Low Floor Tom",
         42 to "Closed Hat",
         43 to "High Floor Tom",
         44 to "Pedal Hat",
@@ -163,16 +163,70 @@ object MidiPitchHelper {
         46 to "Open Hat",
         47 to "Low-Mid Tom",
         48 to "Hi-Mid Tom",
-        49 to "Crash L",
+        49 to "Crash 1",
         50 to "High Tom",
-        51 to "Ride Cymbal",
+        51 to "Ride 1",
         52 to "China Cymbal",
         53 to "Ride Bell",
         54 to "Tambourine",
         55 to "Splash Cymbal",
         56 to "Cowbell",
-        57 to "Crash R",
+        57 to "Crash 2",
+        58 to "Vibraslap",
+        59 to "Ride 2",
+        60 to "Hi Bongo",
+        61 to "Low Bongo",
+        62 to "Mute Hi Conga",
+        63 to "Open Hi Conga",
+        64 to "Low Conga",
+        65 to "High Timbale",
+        66 to "Low Timbale",
+        67 to "High Agogo",
+        68 to "Low Agogo",
+        69 to "Cabasa",
+        70 to "Maracas",
+        71 to "Short Whistle",
+        72 to "Long Whistle",
+        73 to "Short Guiro",
+        74 to "Long Guiro",
+        75 to "Claves",
+        76 to "Hi Wood Block",
+        77 to "Low Wood Block",
+        78 to "Mute Cuica",
+        79 to "Open Cuica",
+        80 to "Mute Triangle",
+        81 to "Open Triangle",
     )
+
+    fun mapGmProgramToRoleAndEngine(
+        channel: Int,
+        program: Int?,
+        noteCount: Int,
+        avgPitch: Double,
+    ): Pair<StemRole, SynthEngineType> {
+        if (channel == DRUM_MIDI_CHANNEL) {
+            return StemRole.DRUMS to SynthEngineType.DRUM_KIT_808
+        }
+        return when (program) {
+            in 0..7 -> StemRole.CHORDS to SynthEngineType.FM_BELL // Piano
+            in 8..15 -> StemRole.MELODY to SynthEngineType.FM_BELL // Chromatic Percussion
+            in 16..23 -> StemRole.CHORDS to SynthEngineType.WARM_ANALOG // Organ
+            in 24..31 -> StemRole.MELODY to SynthEngineType.WAVETABLE_PLUCK // Guitar
+            in 32..39 -> StemRole.BASS to SynthEngineType.SUB_BASS // Bass
+            in 40..55 -> StemRole.PAD to SynthEngineType.WARM_PAD // Strings / Ensemble / Choir
+            in 56..87 -> StemRole.MELODY to SynthEngineType.WARM_ANALOG // Brass / Reed / Pipe / Synth Lead
+            in 88..95 -> StemRole.PAD to SynthEngineType.WARM_PAD // Synth Pad
+            in 96..103 -> StemRole.FX to SynthEngineType.WAVETABLE_PLUCK // Synth Effects
+            in 104..111 -> StemRole.MELODY to SynthEngineType.WAVETABLE_PLUCK // Ethnic
+            in 112..119 -> StemRole.FX to SynthEngineType.FM_BELL // Percussive
+            in 120..127 -> StemRole.FX to SynthEngineType.WARM_ANALOG // Sound Effects
+            else -> when {
+                avgPitch < 52.0 -> StemRole.BASS to SynthEngineType.SUB_BASS
+                noteCount > 20 -> StemRole.MELODY to SynthEngineType.WARM_ANALOG
+                else -> StemRole.CHORDS to SynthEngineType.FM_BELL
+            }
+        }
+    }
 
     fun pitchToNoteName(pitch: Int): String {
         val clamped = pitch.coerceIn(0, 127)

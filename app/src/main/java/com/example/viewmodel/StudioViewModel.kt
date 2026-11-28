@@ -109,6 +109,9 @@ class StudioViewModel(
     private val _isRecording = MutableStateFlow(false)
     val isRecording: StateFlow<Boolean> = _isRecording.asStateFlow()
 
+    private val _autoRollEnabled = MutableStateFlow(true)
+    val autoRollEnabled: StateFlow<Boolean> = _autoRollEnabled.asStateFlow()
+
     val isPlaying: StateFlow<Boolean> = sequencer.isPlaying
     val playheadTick: StateFlow<Long> = sequencer.playheadTick
 
@@ -244,6 +247,10 @@ class StudioViewModel(
         }
     }
 
+    fun toggleAutoRoll() {
+        _autoRollEnabled.value = !_autoRollEnabled.value
+    }
+
     fun toggleLoop() {
         commitTimelineChange(pushUndo = true) {
             _project.value = _project.value.copy(loopEnabled = !_project.value.loopEnabled)
@@ -263,7 +270,7 @@ class StudioViewModel(
     }
 
     fun updateTotalBars(bars: Int) {
-        val clamped = bars.coerceIn(2, 64)
+        val clamped = bars.coerceIn(2, 2048)
         val p = _project.value
         val ticksPerBar = p.ppqn.toLong() * p.timeSigNumerator * 4L / p.timeSigDenominator
         _project.value = p.copy(

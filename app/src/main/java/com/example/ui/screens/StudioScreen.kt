@@ -37,6 +37,7 @@ import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Cable
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.FastForward
 import androidx.compose.material.icons.filled.FiberManualRecord
 import androidx.compose.material.icons.filled.GridOn
 import androidx.compose.material.icons.filled.Pause
@@ -142,6 +143,7 @@ fun StudioScreen(
     val gridSnap by viewModel.gridSnap.collectAsStateWithLifecycle()
     val isPlaying by viewModel.isPlaying.collectAsStateWithLifecycle()
     val isRecording by viewModel.isRecording.collectAsStateWithLifecycle()
+    val autoRollEnabled by viewModel.autoRollEnabled.collectAsStateWithLifecycle()
     val playheadTick by viewModel.playheadTick.collectAsStateWithLifecycle()
     val canUndo by viewModel.canUndo.collectAsStateWithLifecycle()
     val canRedo by viewModel.canRedo.collectAsStateWithLifecycle()
@@ -473,6 +475,25 @@ fun StudioScreen(
                     }
                 }
 
+                FilterChip(
+                    selected = autoRollEnabled,
+                    onClick = { viewModel.toggleAutoRoll() },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.Default.FastForward,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp),
+                        )
+                    },
+                    label = { Text("Auto-Roll") },
+                    modifier = Modifier.testTag("auto_roll_toggle_chip"),
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = NeonCyan.copy(alpha = 0.22f),
+                        selectedLabelColor = NeonCyan,
+                        selectedLeadingIconColor = NeonCyan,
+                    ),
+                )
+
                 IconButton(onClick = { zoomX = (zoomX - 0.25f).coerceAtLeast(0.5f) }) {
                     Icon(Icons.Default.ZoomOut, contentDescription = "Perkecil grid", tint = TextSecondary)
                 }
@@ -563,6 +584,8 @@ fun StudioScreen(
                                         onUpsertPitchBend = { tick, value -> viewModel.upsertPitchBendPoint(tick, value) },
                                         onDeletePitchBend = { viewModel.deletePitchBendPoint(it) },
                                         onClearPitchBend = { viewModel.clearTrackPitchBend() },
+                                        isPlaying = isPlaying,
+                                        autoRollEnabled = autoRollEnabled,
                                         modifier = Modifier.weight(1f).fillMaxHeight(),
                                     )
                                     if (!isDrumTrack) {
@@ -647,6 +670,8 @@ fun StudioScreen(
                                         onUpsertPitchBend = { tick, value -> viewModel.upsertPitchBendPoint(tick, value) },
                                         onDeletePitchBend = { viewModel.deletePitchBendPoint(it) },
                                         onClearPitchBend = { viewModel.clearTrackPitchBend() },
+                                        isPlaying = isPlaying,
+                                        autoRollEnabled = autoRollEnabled,
                                         modifier = Modifier.weight(1f).fillMaxHeight(),
                                     )
                                     if (!isDrumTrack) {
@@ -993,7 +1018,7 @@ private fun ProjectSettingsDialog(
                 OutlinedTextField(
                     value = barsText,
                     onValueChange = { barsText = it.filter { ch -> ch.isDigit() } },
-                    label = { Text("Jumlah Bar (2-64)") },
+                    label = { Text("Jumlah Bar (2-2048)") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )

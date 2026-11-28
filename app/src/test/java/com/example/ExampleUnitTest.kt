@@ -13,6 +13,7 @@ import com.example.model.SynthEngineType
 import com.example.model.SynthParams
 import com.example.model.displayChannelNumber
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -142,6 +143,99 @@ class ExampleUnitTest {
         assertEquals(1, result.stems.size)
         assertEquals(StemRole.DRUMS, result.stems[0].stemRole)
         assertEquals(2, result.stems[0].notes.size)
+    }
+
+    @Test
+    fun smfCodec_readSmf_fullLengthNo4BarLoop_splitsChannelsMapsGmAndFlushesUnclosedNotes() {
+        val ppqn = 480
+        // Track 0: Initial BPM 132 at tick 0, outro BPM 75 at bar 150
+        val tempoTrack = ByteArrayOutputStream().apply {
+            // 0 delta: FF 51 03 -> 132 BPM (454545 us)
+            write(0x00); write(0xFF); write(0x51); write(0x03)
+            val usStart = 60_000_000 / 132
+            write((usStart shr 16) and 0xFF); write((usStart shr 8) and 0xFF); write(usStart and 0xFF)
+            // Long delta: 150 bars * 4 beats * 480 ticks = 288000 ticks
+            writeTestVlq(this, 288_000L)
+            write(0xFF); write(0x51); write(0x03)
+            val usSlow = 60_000_000 / 75
+            write((usSlow shr 16) and 0xFF); write((usSlow shr 8) and 0xFF); write(usSlow and 0xFF)
+            write(0x00); write(0xFF); write(0x2F); write(0x00)
+        }.toByteArray()
+
+        // Track 1: Multi-channel Format-1 track containing Ch 2 Bass (Prog 33) + Ch 10 Drum (note 75) + unclosed note at bar 150
+        val multiChannelTrack = ByteArrayOutputStream().apply {
+            // Track name "Main Arrangement"
+            val name = "Main Arrangement".toByteArray(Charsets.UTF_8)
+            write(0x00); write(0xFF); write(0x03); write(name.size); write(name)
+            // Ch 2 (0xC2): GM Electric Bass Finger (program 33)
+            write(0x00); write(0xC2); write(33)
+            // Ch 2 Note On pitch 28 (E1 bass) at tick 0
+            write(0x00); write(0x92); write(28); write(110)
+            // Ch 2 Note Off pitch 28 at tick 960
+            writeTestVlq(this, 960L); write(0x82); write(28); write(0)
+            // Ch 10 (channel 9 -> 0x99): GM Claves pitch 75 (delta 0)
+            write(0x00); write(0x99); write(75); write(100)
+            writeTestVlq(this, 240L); write(0x89); write(75); write(0)
+            // Unclosed Bass note at tick 288_000 (delta = 288_000 - 1200 = 286_800) with pitch bend
+            writeTestVlq(this, 286_800L); write(0x92); write(31); write(115)
+            writeTestVlq(this, 480L); write(0xE2); write(0x00); write(0x60) // +4096 bend
+            write(0x00); write(0xFF); write(0x2F); write(0x00)
+        }.toByteArray()
+
+        // Track 2: Strings Pad (Prog 48) on Ch 0
+        val padTrack = ByteArrayOutputStream().apply {
+            write(0x00); write(0xC0); write(48)
+            write(0x00); write(0x90); write(108); write(90) // C8 high note
+            writeTestVlq(this, 1920L); write(0x80); write(108); write(0)
+            write(0x00); write(0xFF); write(0x2F); write(0x00)
+        }.toByteArray()
+
+        val smfOut = ByteArrayOutputStream().apply {
+            write("MThd".toByteArray(Charsets.US_ASCII))
+            write(byteArrayOf(0, 0, 0, 6))
+            write(byteArrayOf(0, 1)) // Format 1
+            write(byteArrayOf(0, 3)) // 3 MTrk chunks
+            write(byteArrayOf(((ppqn shr 8) and 0xFF).toByte(), (ppqn and 0xFF).toByte()))
+            listOf(tempoTrack, multiChannelTrack, padTrack).forEach { chunk ->
+                write("MTrk".toByteArray(Charsets.US_ASCII))
+                write(ByteBuffer.allocate(4).order(ByteOrder.BIG_ENDIAN).putInt(chunk.size).array())
+                write(chunk)
+            }
+        }.toByteArray()
+
+        val imported = SmfCodec.readSmf(ByteArrayInputStream(smfOut), fallbackTitle = "Full Song")
+        assertEquals(132, imported.project.bpm)
+        assertFalse(imported.project.loopEnabled)
+        assertTrue(imported.project.totalBars >= 151)
+        assertEquals(
+            imported.project.totalBars.toLong() * ppqn * 4L,
+            imported.project.loopEndTick,
+        )
+        assertEquals(3, imported.tracks.size)
+        val bassTrack = imported.tracks.first { it.midiChannel == 2 }
+        val drumTrack = imported.tracks.first { it.midiChannel == DRUM_MIDI_CHANNEL }
+        val padImported = imported.tracks.first { it.midiChannel == 0 }
+        assertEquals(SynthEngineType.SUB_BASS, bassTrack.synthParams.engineType)
+        assertEquals(SynthEngineType.DRUM_KIT_808, drumTrack.synthParams.engineType)
+        assertEquals(SynthEngineType.WARM_PAD, padImported.synthParams.engineType)
+        assertEquals(2, imported.notes.count { it.trackId == bassTrack.id }) // Includes unclosed note flushed at EoT
+        assertEquals(1, imported.notes.count { it.trackId == drumTrack.id })
+        assertEquals(1, imported.pitchBendEvents.size)
+    }
+
+    private fun writeTestVlq(out: ByteArrayOutputStream, value: Long) {
+        var v = value
+        var buffer = (v and 0x7F).toInt()
+        while (true) {
+            v = v ushr 7
+            if (v <= 0L) break
+            buffer = (buffer shl 8) or ((v and 0x7F).toInt() or 0x80)
+        }
+        while (true) {
+            out.write(buffer and 0xFF)
+            if ((buffer and 0x80) == 0) break
+            buffer = buffer ushr 8
+        }
     }
 
     private fun buildMinimalSf2Bytes(
