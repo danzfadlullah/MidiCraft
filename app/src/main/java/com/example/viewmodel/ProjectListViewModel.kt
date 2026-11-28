@@ -1,6 +1,7 @@
 package com.example.viewmodel
 
 import android.content.ContentResolver
+import android.content.Context
 import android.net.Uri
 import android.provider.OpenableColumns
 import androidx.lifecycle.ViewModel
@@ -13,6 +14,11 @@ import com.example.data.local.ProjectSummary
 import com.example.data.local.SoundFontLibraryRepository
 import com.example.midi.SmfCodec
 import com.example.model.SoundFontLibraryEntry
+import com.example.update.AppUpdateManager
+import com.example.update.AppUpdateSettings
+import com.example.update.AppUpdateUiState
+import com.example.update.GitHubReleaseInfo
+import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -27,6 +33,7 @@ class ProjectListViewModel(
     private val repository: MidiProjectRepository,
     private val soundFontRepository: SoundFontLibraryRepository,
     private val synthEngine: PolyphonicSynthEngine,
+    private val appUpdateManager: AppUpdateManager,
 ) : ViewModel() {
 
     val projects: StateFlow<List<ProjectSummary>> = repository.observeProjectSummaries()
@@ -52,10 +59,14 @@ class ProjectListViewModel(
     private val _statusMessage = MutableStateFlow<String?>(null)
     val statusMessage: StateFlow<String?> = _statusMessage.asStateFlow()
 
+    val updateUiState: StateFlow<AppUpdateUiState> = appUpdateManager.uiState
+    val updateSettings: StateFlow<AppUpdateSettings> = appUpdateManager.settings
+
     init {
         viewModelScope.launch {
             repository.seedStarterProjectIfEmpty()
         }
+        appUpdateManager.checkOnAppLaunchIfEnabled()
     }
 
     fun createNewProject(title: String, bpm: Int, onCreated: (String) -> Unit) {
@@ -166,6 +177,37 @@ class ProjectListViewModel(
         }
     }
 
+    // --- App Updates (GitHub Releases) ---
+    fun checkForUpdates() = appUpdateManager.checkForUpdatesManual()
+
+    fun downloadAndInstallUpdate(release: GitHubReleaseInfo, context: Context) =
+        appUpdateManager.downloadAndInstall(release, context)
+
+    fun installDownloadedApk(release: GitHubReleaseInfo, apkPath: String, context: Context) =
+        appUpdateManager.launchApkInstaller(release, File(apkPath), context)
+
+    fun cancelUpdateDownload() = appUpdateManager.cancelDownload()
+
+    fun openInstallPermissionSettings(context: Context) =
+        appUpdateManager.openInstallPermissionSettings(context)
+
+    fun retryInstallIfPermitted(context: Context) =
+        appUpdateManager.retryInstallIfPermitted(context)
+
+    fun dismissUpdateBanner() = appUpdateManager.dismissBanner()
+
+    fun skipUpdateVersion(tagName: String) = appUpdateManager.skipVersion(tagName)
+
+    fun saveUpdateRepo(repoInput: String) {
+        appUpdateManager.saveGithubRepo(repoInput) {
+            _statusMessage.value = "Format repositori tidak valid. Gunakan owner/repo atau URL GitHub."
+        }
+    }
+
+    fun setAutoCheckUpdates(enabled: Boolean) = appUpdateManager.setAutoCheckEnabled(enabled)
+
+    fun setIncludePrereleases(include: Boolean) = appUpdateManager.setIncludePrereleases(include)
+
     fun clearStatusMessage() {
         _statusMessage.value = null
     }
@@ -184,10 +226,11 @@ class ProjectListViewModel(
         private val repository: MidiProjectRepository,
         private val soundFontRepository: SoundFontLibraryRepository,
         private val synthEngine: PolyphonicSynthEngine,
+        private val appUpdateManager: AppUpdateManager,
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
-            return ProjectListViewModel(repository, soundFontRepository, synthEngine) as T
+            return ProjectListViewModel(repository, soundFontRepository, synthEngine, appUpdateManager) as T
         }
     }
 }

@@ -12,8 +12,10 @@ import com.example.model.StemRole
 import com.example.model.SynthEngineType
 import com.example.model.SynthParams
 import com.example.model.displayChannelNumber
+import com.example.update.GitHubReleaseParser
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -236,6 +238,79 @@ class ExampleUnitTest {
             if ((buffer and 0x80) == 0) break
             buffer = buffer ushr 8
         }
+    }
+
+    @Test
+    fun gitHubReleaseParser_normalizesSlugComparesSemVerAndSelectsBestApk() {
+        assertEquals("wildan/SynthGrid-Studio", GitHubReleaseParser.normalizeRepoSlug("wildan/SynthGrid-Studio"))
+        assertEquals(
+            "wildan/SynthGrid-Studio",
+            GitHubReleaseParser.normalizeRepoSlug("https://github.com/wildan/SynthGrid-Studio/releases"),
+        )
+        assertEquals(
+            "wildan/SynthGrid-Studio",
+            GitHubReleaseParser.normalizeRepoSlug("git@github.com:wildan/SynthGrid-Studio.git"),
+        )
+        assertNull(GitHubReleaseParser.normalizeRepoSlug("invalid-slug"))
+
+        val json = """
+            [
+              {
+                "tag_name": "latest-main",
+                "name": "SynthGrid Studio (Latest Main Build)",
+                "body": "CI rolling build",
+                "html_url": "https://github.com/wildan/SynthGrid-Studio/releases/tag/latest-main",
+                "published_at": "2026-11-28T05:00:00Z",
+                "draft": false,
+                "prerelease": true,
+                "assets": [
+                  {
+                    "name": "app-debug.apk",
+                    "browser_download_url": "https://example.com/main-debug.apk",
+                    "size": 12000000
+                  }
+                ]
+              },
+              {
+                "tag_name": "v1.2.0",
+                "name": "SynthGrid Studio v1.2.0",
+                "body": "Auto-Roll & Full MIDI import",
+                "html_url": "https://github.com/wildan/SynthGrid-Studio/releases/tag/v1.2.0",
+                "published_at": "2026-11-27T10:00:00Z",
+                "draft": false,
+                "prerelease": false,
+                "assets": [
+                  {
+                    "name": "app-debug.apk",
+                    "browser_download_url": "https://example.com/v1.2.0-debug.apk",
+                    "size": 14000000
+                  },
+                  {
+                    "name": "app-release.apk",
+                    "browser_download_url": "https://example.com/v1.2.0-release.apk",
+                    "size": 11500000
+                  }
+                ]
+              }
+            ]
+        """.trimIndent()
+
+        val stableOnly = GitHubReleaseParser.parseReleasesJson(json, includePrereleases = false)
+        assertEquals(1, stableOnly.size)
+        assertEquals("v1.2.0", stableOnly[0].tagName)
+        assertEquals("app-release.apk", stableOnly[0].apkAssetName)
+
+        val updateFrom10 = GitHubReleaseParser.selectBestUpdate(stableOnly, currentVersionName = "1.0")
+        assertEquals("v1.2.0", updateFrom10?.tagName)
+
+        val noUpdateOn120 = GitHubReleaseParser.selectBestUpdate(stableOnly, currentVersionName = "1.2.0")
+        assertNull(noUpdateOn120)
+
+        val withPre = GitHubReleaseParser.parseReleasesJson(json, includePrereleases = true)
+        assertEquals(2, withPre.size)
+        val rollingOnly = listOf(withPre.first())
+        assertEquals("latest-main", GitHubReleaseParser.selectBestUpdate(rollingOnly, "1.2.0", "")?.tagName)
+        assertNull(GitHubReleaseParser.selectBestUpdate(rollingOnly, "1.2.0", "2026-11-28T05:00:00Z"))
     }
 
     private fun buildMinimalSf2Bytes(

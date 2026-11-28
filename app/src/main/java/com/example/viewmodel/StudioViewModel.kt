@@ -1,6 +1,7 @@
 package com.example.viewmodel
 
 import android.content.ContentResolver
+import android.content.Context
 import android.net.Uri
 import android.provider.OpenableColumns
 import androidx.lifecycle.ViewModel
@@ -39,6 +40,11 @@ import com.example.model.SynthEngineType
 import com.example.model.SynthParams
 import com.example.model.TargetStemOption
 import com.example.ui.theme.TrackNeonPalette
+import com.example.update.AppUpdateManager
+import com.example.update.AppUpdateSettings
+import com.example.update.AppUpdateUiState
+import com.example.update.GitHubReleaseInfo
+import java.io.File
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -69,6 +75,7 @@ class StudioViewModel(
     private val synthEngine: PolyphonicSynthEngine,
     private val midiHardwareManager: MidiHardwareManager,
     private val aiRepository: AiMusicAgentRepository,
+    private val appUpdateManager: AppUpdateManager,
 ) : ViewModel() {
 
     private val sequencer = SequencerEngine(synthEngine, midiHardwareManager, viewModelScope)
@@ -142,6 +149,9 @@ class StudioViewModel(
 
     private val _statusBanner = MutableStateFlow<String?>(null)
     val statusBanner: StateFlow<String?> = _statusBanner.asStateFlow()
+
+    val updateUiState: StateFlow<AppUpdateUiState> = appUpdateManager.uiState
+    val updateSettings: StateFlow<AppUpdateSettings> = appUpdateManager.settings
 
     private val undoStack = ArrayDeque<TimelineSnapshot>()
     private val redoStack = ArrayDeque<TimelineSnapshot>()
@@ -1060,6 +1070,35 @@ class StudioViewModel(
         _statusBanner.value = null
     }
 
+    // --- App Updates (GitHub Releases) ---
+    fun checkForUpdates() = appUpdateManager.checkForUpdatesManual()
+
+    fun downloadAndInstallUpdate(release: GitHubReleaseInfo, context: Context) =
+        appUpdateManager.downloadAndInstall(release, context)
+
+    fun installDownloadedApk(release: GitHubReleaseInfo, apkPath: String, context: Context) =
+        appUpdateManager.launchApkInstaller(release, File(apkPath), context)
+
+    fun cancelUpdateDownload() = appUpdateManager.cancelDownload()
+
+    fun openInstallPermissionSettings(context: Context) =
+        appUpdateManager.openInstallPermissionSettings(context)
+
+    fun retryInstallIfPermitted(context: Context) =
+        appUpdateManager.retryInstallIfPermitted(context)
+
+    fun skipUpdateVersion(tagName: String) = appUpdateManager.skipVersion(tagName)
+
+    fun saveUpdateRepo(repoInput: String) {
+        appUpdateManager.saveGithubRepo(repoInput) {
+            _statusBanner.value = "Format repositori tidak valid. Gunakan owner/repo atau URL GitHub."
+        }
+    }
+
+    fun setAutoCheckUpdates(enabled: Boolean) = appUpdateManager.setAutoCheckEnabled(enabled)
+
+    fun setIncludePrereleases(include: Boolean) = appUpdateManager.setIncludePrereleases(include)
+
     override fun onCleared() {
         super.onCleared()
         sequencer.stop()
@@ -1095,6 +1134,7 @@ class StudioViewModel(
         private val synthEngine: PolyphonicSynthEngine,
         private val midiHardwareManager: MidiHardwareManager,
         private val aiRepository: AiMusicAgentRepository,
+        private val appUpdateManager: AppUpdateManager,
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
@@ -1106,6 +1146,7 @@ class StudioViewModel(
                 synthEngine = synthEngine,
                 midiHardwareManager = midiHardwareManager,
                 aiRepository = aiRepository,
+                appUpdateManager = appUpdateManager,
             ) as T
         }
     }

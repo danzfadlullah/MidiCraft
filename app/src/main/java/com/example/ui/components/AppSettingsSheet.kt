@@ -84,6 +84,9 @@ import com.example.ui.theme.TextMuted
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
 import com.example.ui.theme.TrackAmber
+import com.example.update.AppUpdateSettings
+import com.example.update.AppUpdateUiState
+import com.example.update.GitHubReleaseInfo
 import java.util.Locale
 
 @Composable
@@ -101,6 +104,16 @@ fun AppSettingsSheetContent(
     onAuditionPreset: (SoundFontLibraryEntry, Sf2Preset, List<Int>) -> Unit,
     onAssignToTrack: ((trackId: String, entry: SoundFontLibraryEntry, preset: Sf2Preset) -> Unit)? = null,
     onRevertTrackToBuiltIn: ((trackId: String) -> Unit)? = null,
+    updateUiState: AppUpdateUiState = AppUpdateUiState.Idle,
+    updateSettings: AppUpdateSettings = AppUpdateSettings(),
+    onSaveUpdateRepo: (String) -> Unit = {},
+    onToggleAutoCheckUpdates: (Boolean) -> Unit = {},
+    onToggleIncludePrereleases: (Boolean) -> Unit = {},
+    onCheckForUpdates: () -> Unit = {},
+    onDownloadAndInstallUpdate: (GitHubReleaseInfo) -> Unit = {},
+    onCancelUpdateDownload: () -> Unit = {},
+    onOpenInstallPermission: () -> Unit = {},
+    onInstallDownloadedApk: (GitHubReleaseInfo, String) -> Unit = { _, _ -> },
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -404,7 +417,21 @@ fun AppSettingsSheetContent(
 
         HorizontalDivider(color = GridLine)
 
-        // Section 2: Studio Engine & App Status inside App Settings
+        // Section 2: GitHub Releases Auto-Update & Direct APK Installer
+        AppUpdateSettingsSection(
+            updateState = updateUiState,
+            updateSettings = updateSettings,
+            onSaveRepo = onSaveUpdateRepo,
+            onToggleAutoCheck = onToggleAutoCheckUpdates,
+            onToggleIncludePrereleases = onToggleIncludePrereleases,
+            onCheckNow = onCheckForUpdates,
+            onDownloadAndInstall = onDownloadAndInstallUpdate,
+            onCancelDownload = onCancelUpdateDownload,
+            onOpenInstallPermission = onOpenInstallPermission,
+            onInstallApk = onInstallDownloadedApk,
+        )
+
+        // Section 3: Studio Engine & App Status inside App Settings
         Column(
             modifier = Modifier
                 .fillMaxWidth()

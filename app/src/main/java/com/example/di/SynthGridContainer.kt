@@ -7,7 +7,9 @@ import com.example.data.local.MidiProjectRepository
 import com.example.data.local.SoundFontLibraryRepository
 import com.example.data.local.SynthGridDatabase
 import com.example.data.prefs.AiPreferencesStore
+import com.example.data.prefs.UpdatePreferencesStore
 import com.example.midi.MidiHardwareManager
+import com.example.update.AppUpdateManager
 
 class SynthGridContainer(context: Context) {
     private val appContext = context.applicationContext
@@ -26,6 +28,14 @@ class SynthGridContainer(context: Context) {
 
     val aiPreferencesStore: AiPreferencesStore by lazy {
         AiPreferencesStore(appContext)
+    }
+
+    val updatePreferencesStore: UpdatePreferencesStore by lazy {
+        UpdatePreferencesStore(appContext)
+    }
+
+    val appUpdateManager: AppUpdateManager by lazy {
+        AppUpdateManager(appContext, updatePreferencesStore)
     }
 
     val midiHardwareManager: MidiHardwareManager by lazy {

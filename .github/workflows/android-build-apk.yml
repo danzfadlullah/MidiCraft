@@ -66,6 +66,14 @@ jobs:
             cp .env.example .env
           fi
 
+          if ! grep -q "^GITHUB_UPDATE_REPO=.\+" .env 2>/dev/null; then
+            if grep -q "^GITHUB_UPDATE_REPO=" .env 2>/dev/null; then
+              sed -i "s|^GITHUB_UPDATE_REPO=.*|GITHUB_UPDATE_REPO=${{ github.repository }}|" .env
+            else
+              echo "GITHUB_UPDATE_REPO=${{ github.repository }}" >> .env
+            fi
+          fi
+
           if [ ! -f debug.keystore ]; then
             if [ -f debug.keystore.base64 ]; then
               tr -d '\r\n' < debug.keystore.base64 | base64 --decode > debug.keystore

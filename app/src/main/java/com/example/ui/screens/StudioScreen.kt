@@ -69,6 +69,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -84,6 +85,9 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
 import com.example.model.DRUM_MIDI_CHANNEL
@@ -160,6 +164,8 @@ fun StudioScreen(
 
     val aiSettings by viewModel.aiSettings.collectAsStateWithLifecycle()
     val aiState by viewModel.aiState.collectAsStateWithLifecycle()
+    val updateUiState by viewModel.updateUiState.collectAsStateWithLifecycle()
+    val updateSettings by viewModel.updateSettings.collectAsStateWithLifecycle()
 
     val activeTrack = remember(tracks, selectedTrackId) {
         tracks.firstOrNull { it.id == selectedTrackId } ?: tracks.firstOrNull()
@@ -182,7 +188,18 @@ fun StudioScreen(
     var pendingAudioNotes by remember { mutableStateOf("") }
 
     val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     val snackbarHostState = remember { SnackbarHostState() }
+
+    DisposableEffect(lifecycleOwner, context) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                viewModel.retryInstallIfPermitted(context)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
 
     val exportMidiLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("audio/midi"),
@@ -776,6 +793,16 @@ fun StudioScreen(
                             onRevertTrackToBuiltIn = { trackId ->
                                 viewModel.revertTrackToBuiltInSynth(trackId)
                             },
+                            updateUiState = updateUiState,
+                            updateSettings = updateSettings,
+                            onSaveUpdateRepo = { viewModel.saveUpdateRepo(it) },
+                            onToggleAutoCheckUpdates = { viewModel.setAutoCheckUpdates(it) },
+                            onToggleIncludePrereleases = { viewModel.setIncludePrereleases(it) },
+                            onCheckForUpdates = { viewModel.checkForUpdates() },
+                            onDownloadAndInstallUpdate = { viewModel.downloadAndInstallUpdate(it, context) },
+                            onCancelUpdateDownload = { viewModel.cancelUpdateDownload() },
+                            onOpenInstallPermission = { viewModel.openInstallPermissionSettings(context) },
+                            onInstallDownloadedApk = { rel, path -> viewModel.installDownloadedApk(rel, path, context) },
                             onClose = { activeSheet = StudioSheetType.NONE },
                         )
                     }

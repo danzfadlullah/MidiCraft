@@ -22,4 +22,7 @@
     <string name="app_settings_title">Pengaturan Aplikasi</string>
     <string name="sf2_manager_title">Manajer SoundFont (.sf2)</string>
     <string name="cd_app_settings">Buka pengaturan aplikasi dan manajer SoundFont</string>
+    <string name="update_section_title">Pembaruan Aplikasi</string>
+    <string name="update_check_now">Cek Update</string>
+    <string name="update_download_install">Update Sekarang</string>
 </resources>

@@ -20,6 +20,22 @@ android {
     versionName = "1.0"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+
+    val envRepo = System.getenv("GITHUB_UPDATE_REPO")?.trim()?.trim('"').orEmpty().ifBlank {
+      val dotEnv = rootProject.file(".env")
+      if (dotEnv.exists()) {
+        dotEnv.readLines()
+          .firstOrNull { it.trimStart().startsWith("GITHUB_UPDATE_REPO=") }
+          ?.substringAfter("=")
+          ?.trim()
+          ?.trim('"')
+          .orEmpty()
+      } else {
+        ""
+      }
+    }
+    val escapedRepo = envRepo.replace("\\", "\\\\").replace("\"", "\\\"")
+    buildConfigField("String", "GITHUB_UPDATE_REPO", "\"$escapedRepo\"")
   }
 
   // Do not remove or modify these signingConfigs. They are necessary for building, installing,
@@ -76,6 +92,7 @@ secrets {
   propertiesFileName = ".env"
   defaultPropertiesFileName = ".env.example"
   ignoreList.add("FIREBASE_APPCHECK_DEBUG_TOKEN")
+  ignoreList.add("GITHUB_UPDATE_REPO")
 }
 
 googleServices { missingGoogleServicesStrategy = MissingGoogleServicesStrategy.WARN }

@@ -55,6 +55,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -73,10 +74,15 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
 import com.example.data.local.ProjectSummary
 import com.example.ui.components.AppSettingsSheetContent
+import com.example.ui.components.AppUpdateDetailsDialog
+import com.example.ui.components.AppUpdateStartupBanner
 import com.example.ui.theme.GridLine
 import com.example.ui.theme.NeonCrimson
 import com.example.ui.theme.NeonCyan
@@ -87,6 +93,8 @@ import com.example.ui.theme.SlatePanel
 import com.example.ui.theme.TextMuted
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
+import com.example.update.AppUpdateUiState
+import com.example.update.GitHubReleaseInfo
 import com.example.viewmodel.ProjectListViewModel
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -103,12 +111,26 @@ fun ProjectHubScreen(
     val presetsBySoundFontId by viewModel.presetsBySoundFontId.collectAsStateWithLifecycle()
     val isImportingSf2 by viewModel.isImportingSf2.collectAsStateWithLifecycle()
     val statusMessage by viewModel.statusMessage.collectAsStateWithLifecycle()
+    val updateUiState by viewModel.updateUiState.collectAsStateWithLifecycle()
+    val updateSettings by viewModel.updateSettings.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
 
     var showNewProjectDialog by remember { mutableStateOf(false) }
     var showAppSettingsSheet by remember { mutableStateOf(false) }
     var pendingDelete by remember { mutableStateOf<ProjectSummary?>(null) }
+    var inspectedUpdateRelease by remember { mutableStateOf<GitHubReleaseInfo?>(null) }
+
+    DisposableEffect(lifecycleOwner, context) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                viewModel.retryInstallIfPermitted(context)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
 
     val importMidiLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument(),
@@ -229,8 +251,29 @@ fun ProjectHubScreen(
                             style = MaterialTheme.typography.labelLarge,
                             color = TextPrimary,
                         )
+                        if (updateUiState is AppUpdateUiState.UpdateAvailable ||
+                            updateUiState is AppUpdateUiState.ReadyToInstall
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(8.dp)
+                                    .clip(CircleShape)
+                                    .background(NeonCyan),
+                            )
+                        }
                     }
                 }
+
+                // In-App Auto-Update Banner (GitHub Releases)
+                AppUpdateStartupBanner(
+                    updateState = updateUiState,
+                    onOpenDetails = { inspectedUpdateRelease = it },
+                    onDownloadAndInstall = { viewModel.downloadAndInstallUpdate(it, context) },
+                    onCancelDownload = { viewModel.cancelUpdateDownload() },
+                    onOpenInstallPermission = { viewModel.openInstallPermissionSettings(context) },
+                    onInstallApk = { rel, path -> viewModel.installDownloadedApk(rel, path, context) },
+                    onDismissBanner = { viewModel.dismissUpdateBanner() },
+                )
 
                 // Quick Action Row
                 Row(
@@ -376,10 +419,33 @@ fun ProjectHubScreen(
                     onAuditionPreset = { entry, preset, pitches ->
                         viewModel.auditionSoundFontPreset(entry, preset, pitches)
                     },
+                    updateUiState = updateUiState,
+                    updateSettings = updateSettings,
+                    onSaveUpdateRepo = { viewModel.saveUpdateRepo(it) },
+                    onToggleAutoCheckUpdates = { viewModel.setAutoCheckUpdates(it) },
+                    onToggleIncludePrereleases = { viewModel.setIncludePrereleases(it) },
+                    onCheckForUpdates = { viewModel.checkForUpdates() },
+                    onDownloadAndInstallUpdate = { viewModel.downloadAndInstallUpdate(it, context) },
+                    onCancelUpdateDownload = { viewModel.cancelUpdateDownload() },
+                    onOpenInstallPermission = { viewModel.openInstallPermissionSettings(context) },
+                    onInstallDownloadedApk = { rel, path -> viewModel.installDownloadedApk(rel, path, context) },
                     onClose = { showAppSettingsSheet = false },
                 )
             }
         }
+    }
+
+    inspectedUpdateRelease?.let { rel ->
+        AppUpdateDetailsDialog(
+            release = rel,
+            updateState = updateUiState,
+            onDismiss = { inspectedUpdateRelease = null },
+            onSkipVersion = { viewModel.skipUpdateVersion(it) },
+            onDownloadAndInstall = { viewModel.downloadAndInstallUpdate(it, context) },
+            onCancelDownload = { viewModel.cancelUpdateDownload() },
+            onOpenInstallPermission = { viewModel.openInstallPermissionSettings(context) },
+            onInstallApk = { r, path -> viewModel.installDownloadedApk(r, path, context) },
+        )
     }
 }
 

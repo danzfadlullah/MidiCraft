@@ -30,6 +30,7 @@ fun SynthGridNavHost(container: SynthGridContainer) {
                     repository = container.projectRepository,
                     soundFontRepository = container.soundFontRepository,
                     synthEngine = container.synthEngine,
+                    appUpdateManager = container.appUpdateManager,
                 ),
             )
             ProjectHubScreen(
@@ -55,6 +56,7 @@ fun SynthGridNavHost(container: SynthGridContainer) {
                     synthEngine = container.synthEngine,
                     midiHardwareManager = container.midiHardwareManager,
                     aiRepository = container.aiAgentRepository,
+                    appUpdateManager = container.appUpdateManager,
                 ),
             )
             StudioScreen(
